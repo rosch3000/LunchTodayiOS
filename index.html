@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mittagessen heute</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#f3f8ee;--card:#fff;--ink:#1d3a2a;--muted:#5d7466;--accent:#2f8f4e;--sun:#ffd34d;--line:#d9e6d3;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13221a;--card:#1c3025;--ink:#eaf5e6;--muted:#9bb6a3;--accent:#5fcf86;--sun:#e8b923;--line:#2b4636}}
+:root[data-theme="dark"]{--bg:#13221a;--card:#1c3025;--ink:#eaf5e6;--muted:#9bb6a3;--accent:#5fcf86;--sun:#e8b923;--line:#2b4636}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Fredoka",system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px}
+.today{background:var(--card);border:3px solid var(--sun);border-radius:28px;padding:26px 22px;text-align:center}
+.date{margin:0;color:var(--muted);font-size:1.05rem}
+.meal{margin:14px 0 4px;font-size:clamp(1.8rem,8vw,2.5rem);line-height:1.15;font-weight:600;overflow-wrap:anywhere}
+.plate{width:76px;height:76px;margin:0 auto 6px;border-radius:50%;background:var(--sun);display:grid;place-items:center;font-size:2.2rem;box-shadow:inset 0 0 0 8px var(--card),inset 0 0 0 11px var(--line)}
+h2{font-size:1.1rem;font-weight:500;margin:28px 4px 8px;color:var(--muted)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{display:flex;gap:14px;align-items:baseline;background:var(--card);border-radius:14px;padding:12px 16px;border-left:6px solid var(--accent)}
+li b{min-width:64px;font-weight:500;color:var(--accent)}
+li span{overflow-wrap:anywhere}
+details{margin-top:28px;background:var(--card);border-radius:16px;padding:14px 16px}
+summary{cursor:pointer;font-weight:500}
+textarea{width:100%;min-height:200px;margin-top:12px;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:.95rem}
+button{margin-top:10px;padding:10px 20px;border:0;border-radius:999px;background:var(--accent);color:#fff;font:inherit;font-weight:500;cursor:pointer}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.hint{color:var(--muted);font-size:.9rem;margin:10px 0 0}
+.upload{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px}.upload label{color:var(--muted);font-size:.95rem}.upload input[type=month]{margin-left:6px;padding:8px 10px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}.upload button{margin-top:0}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+</head>
+<body>
+<main>
+  <section class="today" aria-live="polite">
+    <div class="plate" aria-hidden="true">🍽️</div>
+    <p class="date" id="date"></p>
+    <p class="meal" id="meal"></p>
+  </section>
+  <div id="upcoming"></div>
+  <details id="edit">
+    <summary>Speiseplan laden oder bearbeiten</summary>
+    <div class="upload"><button id="pickPdf" type="button">Monats-PDF hochladen</button><input id="pdf" type="file" accept="application/pdf" hidden><label>Monat<input id="month" type="month"></label></div>
+    <p class="hint" id="status" role="status">Wählen Sie die PDF-Bestellübersicht von Luna aus. Die mit ● markierten Gerichte werden für den angezeigten Monat geladen.</p>
+    <p class="hint">Ein Tag pro Zeile, zum Beispiel:<br>07.12. Spaghetti mit Tomatensoße<br>2026-12-08: Gemüsecurry mit Reis</p>
+    <textarea id="plan" aria-label="Speiseplan" spellcheck="false"></textarea>
+    <button id="save" type="button">Plan speichern</button>
+  </details>
+</main>
+<script>
+const KEY="lunchPlan";
+const pad=n=>String(n).padStart(2,"0");
+const iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const DEFAULT_PLAN=`2026-12-01: Tomatensuppe mit Mozzarellabällchen und Steinofenbaguette
+2026-12-02: Penne mit hausgemachten Basilikum-Pesto
+2026-12-03: Winterlicher Gemüseeintopf mit Saatenbrot
+2026-12-04: Vorsuppe: Brokkolicremesuppe mit Knusperbrötchen / Grießbrei
+2026-12-07: Italienischer Nudelauflauf mit Goudakäse und Tomatensoße
+2026-12-08: Käsespätzle mit Röstzwiebeln und dunkler Soße
+2026-12-09: Wirsingkohleintopf mit Knusperbrötchen
+2026-12-10: Gemüsesuppe mit Sternchennudeln und Bauernbrot
+2026-12-11: Linseneintopf mit Geflügelwiener
+2026-12-14: Penne mit Brokkoli-Käsesahnesoße
+2026-12-15: Vorsuppe: Erbsencremesuppe / Milchreis
+2026-12-16: Rührei mit Rahmspinat und Kartoffeln
+2026-12-17: Weißer Bohneneintopf mit Dinkelbrötchen
+2026-12-18: Spirelli mit Soße Bolognese und Reibekäse
+2026-12-21: Farfalle mit Erbsen-Frischkäsesoße
+2026-12-22: Vegetarische Köttbullar mit Gemüsecouscous und Gartenkräutersoße`;
+let raw="";
+try{raw=localStorage.getItem(KEY)||""}catch(e){}
+if(!raw)raw=DEFAULT_PLAN;
+function parse(text){
+  const map={},y=new Date().getFullYear();
+  text.split(/\n/).forEach(line=>{
+    let m=line.match(/^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*[:\-–]?\s*(.+)$/);
+    if(m){map[m[1]+"-"+pad(+m[2])+"-"+pad(+m[3])]=m[4].trim();return}
+    m=line.match(/^\s*(\d{1,2})\.(\d{1,2})\.?(\d{4})?\s*[:\-–]?\s*(.+)$/);
+    if(m)map[(m[3]||y)+"-"+pad(+m[2])+"-"+pad(+m[1])]=m[4].trim();
+  });
+  return map;
+}
+function render(){
+  const map=parse(raw),now=new Date(),fmt={weekday:"long",day:"numeric",month:"long"};
+  document.getElementById("date").textContent=now.toLocaleDateString("de-DE",fmt);
+  const wk=now.getDay()===0||now.getDay()===6,t=map[iso(now)];
+  document.getElementById("meal").textContent=t||(wk?"Heute kein Schulessen":(raw?"Für heute ist nichts geplant":"Speiseplan unten hinzufügen"));
+  const rows=[];
+  for(let i=1;i<=14&&rows.length<5;i++){
+    const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i),v=map[iso(d)];
+    if(v)rows.push('<li><b>'+d.toLocaleDateString("de-DE",{weekday:"short",day:"numeric",month:"short"})+'</b><span></span></li>');
+    if(v)rows[rows.length-1]=[rows[rows.length-1],v];
+  }
+  const box=document.getElementById("upcoming");
+  box.innerHTML="";
+  if(rows.length){
+    const h=document.createElement("h2");h.textContent="Demnächst";
+    const ul=document.createElement("ul");
+    rows.forEach(([html,v])=>{ul.insertAdjacentHTML("beforeend",html);ul.lastChild.querySelector("span").textContent=v});
+    box.append(h,ul);
+  }
+}
+const ta=document.getElementById("plan");
+ta.value=raw;
+if(!raw)document.getElementById("edit").open=true;
+document.getElementById("save").onclick=()=>{
+  raw=ta.value;
+  try{localStorage.setItem(KEY,raw)}catch(e){}
+  render();
+  document.getElementById("edit").open=false;
+};
+render();
+
+try{pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"}catch(e){}
+const MONTHS=["januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember"];
+const mInput=document.getElementById("month"),status=document.getElementById("status");
+{const n=new Date();mInput.value=n.getFullYear()+"-"+pad(n.getMonth()+1)}
+let parsedDays=null,lastYm=null;
+function monthFromName(name){
+  const low=name.toLowerCase(),m=low.match(/(?:^|[^a-zäöü])(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)(?=[^a-zäöü]|$)/),y=low.match(/20\d\d/);
+  if(!m||!y)return null;
+  const i=m[1]==="maerz"?2:MONTHS.indexOf(m[1]);
+  return y[0]+"-"+pad(i+1);
+}
+const joinText=(a,b)=>!a?b:(a.endsWith("-")?a+b:a+" "+b);
+async function readPdf(file){
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+  const days=[];let day=null,buf="",picks=[];
+  const flush=()=>{if(day&&picks.length)days.push([day,picks.join(" + ")]);picks=[]};
+  for(let p=1;p<=pdf.numPages;p++){
+    const tc=await (await pdf.getPage(p)).getTextContent();
+    for(const it of tc.items){
+      const s=it.str;
+      if(!s.trim())continue;
+      if(/^\s*\d{1,2}\s*$/.test(s)){flush();day=+s;buf="";continue}
+      for(const part of s.split(/([●○])/)){
+        if(part==="●"||part==="○"){const t=buf.trim();if(part==="●"&&t)picks.push(t);buf=""}
+        else if(part.trim())buf=joinText(buf,part.trim());
+      }
+    }
+  }
+  flush();
+  return days;
+}
+function applyDays(){
+  const ym=mInput.value;
+  if(!parsedDays||!ym)return;
+  const drop=l=>l.trim().startsWith(ym+"-")||(lastYm&&l.trim().startsWith(lastYm+"-"));
+  const keep=ta.value.split("\n").filter(l=>l.trim()&&!drop(l));
+  const add=parsedDays.map(([d,t])=>ym+"-"+pad(d)+": "+t);
+  raw=keep.concat(add).sort().join("\n");
+  ta.value=raw;
+  try{localStorage.setItem(KEY,raw)}catch(e){}
+  lastYm=ym;
+  render();
+  status.textContent=add.length+" Tage für "+ym+" geladen. Bitte prüfen Sie sie in der Liste unten.";
+}
+document.getElementById("pickPdf").onclick=()=>document.getElementById("pdf").click();
+document.getElementById("pdf").onchange=async e=>{
+  const f=e.target.files[0];
+  if(!f)return;
+  status.textContent="PDF wird gelesen…";
+  lastYm=null;
+  try{
+    const ym=monthFromName(f.name);
+    if(ym)mInput.value=ym;
+    parsedDays=await readPdf(f);
+    if(!parsedDays.length){status.textContent="Keine gewählten Gerichte (●) in dieser PDF gefunden.";return}
+    applyDays();
+  }catch(err){
+    status.textContent="Diese PDF konnte nicht gelesen werden. Bitte prüfen Sie, ob es die monatliche Bestellübersicht ist.";
+  }
+  e.target.value="";
+};
+mInput.onchange=applyDays;
+</script>
+</body>
+</html>
